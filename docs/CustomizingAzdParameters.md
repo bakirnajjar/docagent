@@ -9,6 +9,7 @@ By default this template will use the environment name as the prefix to prevent 
 | Name                            | Type   | Default Value     | Purpose                                                                                             |
 | ------------------------------- | ------ | ----------------- | --------------------------------------------------------------------------------------------------- |
 | `AZURE_ENV_NAME`                | string | `dkm`           | Used as a prefix for all resource names to ensure uniqueness across environments.                   |
+| `AZURE_ENV_ENTERPRISE_NAME_BASE` | string | `ATR-AEN-CA-PRD-01` | Enterprise naming base used for service names. Example output: `AKS-ATR-AEN-CA-PRD-01`, `cosmos-atr-aen-ca-prd-01`, `srch-atr-aen-ca-prd-01`. |
 | `AZURE_LOCATION`                | string | `<User selects during deployment>`   | Location of the Azure resources. Controls where the infrastructure will be deployed.                |
 | `AZURE_ENV_OPENAI_LOCATION`     | string | `<User selects during deployment>`   | Location for Azure OpenAI resources. Can be different from AZURE_LOCATION for optimized AI service placement. |
 | `AZURE_ENV_MODEL_DEPLOYMENT_TYPE` | string | `GlobalStandard` | Defines the deployment type for the AI model (e.g., Standard, GlobalStandard).                     |
@@ -41,4 +42,8 @@ azd env set AZURE_ENV_LOG_ANALYTICS_WORKSPACE_ID '/subscriptions/<subscription-i
 
 ```bash
 azd env set AZURE_LOCATION westus2
+```
+
+```bash
+azd env set AZURE_ENV_ENTERPRISE_NAME_BASE ATR-AEN-CA-PRD-01
 ```

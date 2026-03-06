@@ -13,6 +13,11 @@ param location string = ''
 @description('Optional. A unique token for the solution. This is used to ensure resource names are unique for global resources. Defaults to a 5-character substring of the unique string generated from the subscription ID, resource group name, and solution name.')
 param solutionUniqueToken string = substring(uniqueString(subscription().id, resourceGroup().name, solutionName), 0, 5)
 
+@minLength(5)
+@maxLength(40)
+@description('Optional. Enterprise naming base used for resource names. Example: ATR-AEN-CA-PRD-01.')
+param enterpriseNameBase string = 'ATR-AEN-CA-PRD-01'
+
 var solutionSuffix= toLower(trim(replace(
   replace(
     replace(replace(replace(replace('${solutionName}${solutionUniqueToken}', '-', ''), '_', ''), '.', ''), '/', ''),
@@ -22,6 +27,12 @@ var solutionSuffix= toLower(trim(replace(
   '*',
   ''
 )))
+
+// Naming tokens derived from enterpriseNameBase. Some services enforce lowercase/alphanumeric constraints.
+var enterpriseBaseValue = empty(trim(enterpriseNameBase)) ? 'ATR-AEN-CA-PRD-01' : enterpriseNameBase
+var enterpriseBaseUpper = toUpper(trim(replace(replace(enterpriseBaseValue, '_', '-'), ' ', '-')))
+var enterpriseBaseLower = toLower(enterpriseBaseUpper)
+var enterpriseBaseLowerNoHyphen = replace(enterpriseBaseLower, '-', '')
 
 @minLength(1)
 @description('Optional. GPT model deployment type:')
@@ -135,6 +146,8 @@ var replicaRegionPairs = {
   japaneast: 'eastasia'
   northeurope: 'westeurope'
   southeastasia: 'eastasia'
+  uaecentral: 'uaenorth'
+  uaenorth: 'uaecentral'
   uksouth: 'westeurope'
   westeurope: 'northeurope'
 }
@@ -150,6 +163,8 @@ var cosmosDbZoneRedundantHaRegionPairs = {
   japaneast: 'australiaeast'
   northeurope: 'westeurope'
   southeastasia: 'eastasia'
+  uaecentral: 'uaenorth'
+  uaenorth: 'uaecentral'
   uksouth: 'westeurope'
   westeurope: 'northeurope'
 }
@@ -241,7 +256,7 @@ module avmPrivateDnsZones 'br/public:avm/res/network/private-dns-zone:0.7.1' = [
 // ========== Log Analytics Workspace ========== //
 // WAF best practices for Log Analytics: https://learn.microsoft.com/en-us/azure/well-architected/service-guides/azure-log-analytics
 // WAF PSRules for Log Analytics: https://azure.github.io/PSRule.Rules.Azure/en/rules/resource/#azure-monitor-logs
-var logAnalyticsWorkspaceResourceName = 'log-${solutionSuffix}'
+var logAnalyticsWorkspaceResourceName = 'LOG-${enterpriseBaseUpper}'
 module logAnalyticsWorkspace 'br/public:avm/res/operational-insights/workspace:0.12.0' = if (enableMonitoring && !useExistingLogAnalytics) {
   name: take('avm.res.operational-insights.workspace.${logAnalyticsWorkspaceResourceName}', 64)
   params: {
@@ -306,17 +321,17 @@ var logAnalyticsWorkspaceResourceId = useExistingLogAnalytics ? existingLogAnaly
 module virtualNetwork 'modules/virtualNetwork.bicep' = if (enablePrivateNetworking) {
   name: take('module.virtualNetwork.${solutionSuffix}', 64)
   params: {
-    name: 'vnet-${solutionSuffix}'
+    name: 'vnet-${enterpriseBaseLower}'
     addressPrefixes: ['10.0.0.0/20'] // 4096 addresses (enough for 8 /23 subnets or 16 /24)
     location: solutionLocation
     tags: tags
     logAnalyticsWorkspaceId: logAnalyticsWorkspaceResourceId
-    resourceSuffix: solutionSuffix
+    resourceSuffix: enterpriseBaseLower
     enableTelemetry: enableTelemetry
   }
 }
 // Azure Bastion Host
-var bastionHostName = 'bas-${solutionSuffix}'
+var bastionHostName = 'bas-${enterpriseBaseLower}'
 module bastionHost 'br/public:avm/res/network/bastion-host:0.6.1' = if (enablePrivateNetworking) {
   name: take('avm.res.network.bastion-host.${bastionHostName}', 64)
   params: {
@@ -346,7 +361,7 @@ module bastionHost 'br/public:avm/res/network/bastion-host:0.6.1' = if (enablePr
 }
 
 // Jumpbox Virtual Machine
-var jumpboxVmName = take('vm-jumpbox-${solutionSuffix}', 15)
+var jumpboxVmName = take('vmjump${enterpriseBaseLowerNoHyphen}', 15)
 module jumpboxVM 'br/public:avm/res/compute/virtual-machine:0.15.0' = if (enablePrivateNetworking) {
   name: take('avm.res.compute.virtual-machine.${jumpboxVmName}', 64)
   params: {
@@ -405,7 +420,7 @@ module jumpboxVM 'br/public:avm/res/compute/virtual-machine:0.15.0' = if (enable
 }
 // ========== User Assigned Identity ========== //
 // WAF best practices for identity and access management: https://learn.microsoft.com/en-us/azure/well-architected/security/identity-access
-var userAssignedIdentityResourceName = 'id-${solutionSuffix}'
+var userAssignedIdentityResourceName = 'ID-${enterpriseBaseUpper}'
 module userAssignedIdentity 'br/public:avm/res/managed-identity/user-assigned-identity:0.4.1' = {
   name: take('avm.res.managed-identity.user-assigned-identity.${userAssignedIdentityResourceName}', 64)
   params: {
@@ -420,7 +435,7 @@ module userAssignedIdentity 'br/public:avm/res/managed-identity/user-assigned-id
 module avmContainerRegistry './modules/container-registry.bicep' = {
   //name: format(deployment_param.resource_name_format_string, abbrs.containers.containerRegistry)
   params: {
-    acrName: 'cr${replace(solutionSuffix, '-', '')}'
+    acrName: take('cr${enterpriseBaseLowerNoHyphen}', 50)
     location: solutionLocation
     acrSku: 'Standard'
     publicNetworkAccess: 'Enabled'
@@ -440,7 +455,7 @@ module avmContainerRegistry './modules/container-registry.bicep' = {
 module avmCosmosDB 'br/public:avm/res/document-db/database-account:0.15.0' = {
   name: take('avm.res.cosmos-${solutionSuffix}', 64)
   params: {
-    name: 'cosmos-${solutionSuffix}'
+    name: 'cosmos-${enterpriseBaseLower}'
     location: solutionLocation
     mongodbDatabases: [
       {
@@ -467,7 +482,7 @@ module avmCosmosDB 'br/public:avm/res/document-db/database-account:0.15.0' = {
     privateEndpoints: (enablePrivateNetworking)
       ? [
           {
-            name: 'cosmosdb-private-endpoint-${solutionSuffix}'
+            name: 'PEP-COSMOS-${enterpriseBaseUpper}'
             privateDnsZoneGroup: {
               privateDnsZoneGroupConfigs: [
                 {
@@ -511,7 +526,7 @@ module avmCosmosDB 'br/public:avm/res/document-db/database-account:0.15.0' = {
 }
 
 // ========== App Configuration store ========== //
-var appConfigName = 'appcs-${solutionSuffix}'
+var appConfigName = 'APPCS-${enterpriseBaseUpper}'
 module avmAppConfig 'br/public:avm/res/app-configuration/configuration-store:0.6.3' = {
   name: take('avm.res.app-configuration.configuration-store.${appConfigName}', 64)
   params: {
@@ -649,7 +664,7 @@ module avmAppConfigUpdated 'br/public:avm/res/app-configuration/configuration-st
     privateEndpoints: enablePrivateNetworking
       ? [
           {
-            name: 'pep-appconfig-${solutionSuffix}'
+            name: 'PEP-APPCS-${enterpriseBaseUpper}'
             privateDnsZoneGroup: {
               privateDnsZoneGroupConfigs: [
                 {
@@ -669,7 +684,7 @@ module avmAppConfigUpdated 'br/public:avm/res/app-configuration/configuration-st
 }
 
 // ========== Storage account module ========== //
-var storageAccountName = 'st${solutionSuffix}'
+var storageAccountName = take('st${enterpriseBaseLowerNoHyphen}', 24)
 module avmStorageAccount 'br/public:avm/res/storage/storage-account:0.20.0' = {
   name: take('avm.res.storage.storage-account.${storageAccountName}', 64)
   params : {
@@ -701,7 +716,7 @@ module avmStorageAccount 'br/public:avm/res/storage/storage-account:0.20.0' = {
     privateEndpoints: enablePrivateNetworking
       ? [
           {
-            name: 'pep-blob-${solutionSuffix}'
+            name: 'PEP-BLOB-${enterpriseBaseUpper}'
             privateDnsZoneGroup: {
               privateDnsZoneGroupConfigs: [
                 {
@@ -714,7 +729,7 @@ module avmStorageAccount 'br/public:avm/res/storage/storage-account:0.20.0' = {
             service: 'blob'
           }
           {
-            name: 'pep-queue-${solutionSuffix}'
+            name: 'PEP-QUEUE-${enterpriseBaseUpper}'
             privateDnsZoneGroup: {
               privateDnsZoneGroupConfigs: [
                 {
@@ -743,7 +758,7 @@ module avmStorageAccount 'br/public:avm/res/storage/storage-account:0.20.0' = {
 }
 
 // ========== AI Foundry: AI Search ========== //
-var aiSearchName = 'srch-${solutionSuffix}'
+var aiSearchName = 'srch-${enterpriseBaseLower}'
 resource avmSearchSearchServices 'Microsoft.Search/searchServices@2024-06-01-preview' = {
   name: aiSearchName
   location: solutionLocation
@@ -787,7 +802,7 @@ module avmSearchSearchServicesUpdate 'br/public:avm/res/search/search-service:0.
     privateEndpoints: enablePrivateNetworking
       ? [
           {
-            name: 'pep-${aiSearchName}'
+            name: 'PEP-SRCH-${enterpriseBaseUpper}'
             customNetworkInterfaceName: 'nic-${aiSearchName}'
             privateDnsZoneGroup: {
               privateDnsZoneGroupConfigs: [
@@ -805,7 +820,7 @@ module avmSearchSearchServicesUpdate 'br/public:avm/res/search/search-service:0.
 }
 
 // ========== Cognitive Services - OpenAI module ========== //
-var openAiAccountName = 'oai-${solutionSuffix}'
+var openAiAccountName = 'OAI-${enterpriseBaseUpper}'
 module avmOpenAi 'br/public:avm/res/cognitive-services/account:0.13.2' = {
   name: take('avm.res.cognitiveservices.account.${openAiAccountName}', 64)
   params: {
@@ -830,7 +845,7 @@ module avmOpenAi 'br/public:avm/res/cognitive-services/account:0.13.2' = {
     privateEndpoints: enablePrivateNetworking
       ? [
           {
-            name: 'pep-openai-${solutionSuffix}'
+            name: 'PEP-OAI-${enterpriseBaseUpper}'
             subnetResourceId: virtualNetwork!.outputs.pepsSubnetResourceId
             service: 'account'
             privateDnsZoneGroup: {
@@ -865,7 +880,7 @@ module avmOpenAi 'br/public:avm/res/cognitive-services/account:0.13.2' = {
 }
 
 // ========== Cognitive Services - Document Intellignece module ========== //
-var docIntelAccountName = 'di-${solutionSuffix}'
+var docIntelAccountName = 'DI-${enterpriseBaseUpper}'
 module documentIntelligence 'br/public:avm/res/cognitive-services/account:0.13.2' = {
   name: take('avm.res.cognitiveservices.account.${docIntelAccountName}', 64)
   params: {
@@ -890,7 +905,7 @@ module documentIntelligence 'br/public:avm/res/cognitive-services/account:0.13.2
     privateEndpoints: enablePrivateNetworking
       ? [
           {
-            name: 'pep-docintel-${solutionSuffix}'
+            name: 'PEP-DI-${enterpriseBaseUpper}'
             subnetResourceId: virtualNetwork!.outputs.pepsSubnetResourceId
             service: 'account'
             privateDnsZoneGroup: {
@@ -917,15 +932,17 @@ module documentIntelligence 'br/public:avm/res/cognitive-services/account:0.13.2
 }
 
 // ========== Azure Kubernetes Service (AKS) ========== //
+var aksClusterName = 'AKS-${enterpriseBaseUpper}'
+var aksDnsPrefix = 'aks-${enterpriseBaseLower}'
 module managedCluster 'br/public:avm/res/container-service/managed-cluster:0.10.1' = {
-  name: take('avm.res.container-service.managed-cluster.aks-${solutionSuffix}', 64)
+  name: take('avm.res.container-service.managed-cluster.${aksClusterName}', 64)
   params: {
-    name: 'aks-${solutionSuffix}'
+    name: aksClusterName
     location: solutionLocation
     tags: tags
     enableTelemetry: enableTelemetry
     kubernetesVersion: '1.32.7'
-    dnsPrefix: 'aks-${solutionSuffix}'
+    dnsPrefix: aksDnsPrefix
     enableRBAC: true
     disableLocalAccounts: false
     publicNetworkAccess: 'Enabled'
@@ -958,7 +975,10 @@ module managedCluster 'br/public:avm/res/container-service/managed-cluster:0.10.
     autoUpgradeProfileUpgradeChannel: 'stable'
     enableAzureDefender: enablePrivateNetworking
     networkPlugin: 'azure'
+    networkPluginMode: 'overlay'
     networkPolicy: 'azure'
+    // Pod CIDR for Azure CNI Overlay. Keep this range non-overlapping with VNet and service CIDRs.
+    podCidr: '10.244.0.0/16'
     omsAgentEnabled: true
     // WAF aligned configuration for Monitoring
     diagnosticSettings: enableMonitoring ? [
@@ -999,7 +1019,7 @@ module managedCluster 'br/public:avm/res/container-service/managed-cluster:0.10.
 }
 
 // ========== Application Insights ========== //
-var applicationInsightsResourceName = 'appi-${solutionSuffix}'
+var applicationInsightsResourceName = 'APPI-${enterpriseBaseUpper}'
 module applicationInsights 'br/public:avm/res/insights/component:0.6.0' = if (enableMonitoring) {
   name: take('avm.res.insights.component.${applicationInsightsResourceName}', 64)
   params: {
