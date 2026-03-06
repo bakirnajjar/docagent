@@ -93,6 +93,21 @@ param enableTelemetry bool = true
 @description('Optional. Enable private networking for applicable resources, aligned with the WAF recommendations. Defaults to false.')
 param enablePrivateNetworking bool = false
 
+@description('Optional. Existing Virtual Network resource ID to reuse when private networking is enabled. If empty, the template creates a new VNet.')
+param existingVirtualNetworkResourceId string = ''
+
+@description('Optional. Existing subnet resource ID for AKS nodes. Required when existingVirtualNetworkResourceId is set.')
+param existingAksSubnetResourceId string = ''
+
+@description('Optional. Existing subnet resource ID for private endpoints. Required when existingVirtualNetworkResourceId is set.')
+param existingPrivateEndpointsSubnetResourceId string = ''
+
+@description('Optional. Existing subnet resource ID for jumpbox VM NIC. Required when existingVirtualNetworkResourceId is set.')
+param existingJumpboxSubnetResourceId string = ''
+
+@description('Optional. Deploy Bastion and Jumpbox resources when private networking is enabled. Set to false to skip both resources.')
+param enableBastionAndJumpbox bool = true
+
 @description('Optional. Enable monitoring applicable resources, aligned with the Well Architected Framework recommendations. This setting enables Application Insights and Log Analytics and configures all the resources applicable resources to send logs. Defaults to false.')
 param enableMonitoring bool = false
 
@@ -174,6 +189,11 @@ var cosmosDbHaLocation = cosmosDbZoneRedundantHaRegionPairs[resourceGroup().loca
 
 // Extracts subscription, resource group, and workspace name from the resource ID when using an existing Log Analytics workspace
 var useExistingLogAnalytics = !empty(existingLogAnalyticsWorkspaceId)
+var useExistingVirtualNetwork = enablePrivateNetworking && !empty(existingVirtualNetworkResourceId)
+
+assert existingVnetRequiresAksSubnet = !useExistingVirtualNetwork || !empty(existingAksSubnetResourceId)
+assert existingVnetRequiresPepsSubnet = !useExistingVirtualNetwork || !empty(existingPrivateEndpointsSubnetResourceId)
+assert existingVnetRequiresJumpboxSubnet = !useExistingVirtualNetwork || !enableBastionAndJumpbox || !empty(existingJumpboxSubnetResourceId)
 
 var gptModelDeployment = {
   modelName: gptModelName
@@ -248,7 +268,7 @@ module avmPrivateDnsZones 'br/public:avm/res/network/private-dns-zone:0.7.1' = [
       name: zone
       tags: tags
       enableTelemetry: enableTelemetry
-      virtualNetworkLinks: [{ virtualNetworkResourceId: virtualNetwork!.outputs.resourceId }]
+      virtualNetworkLinks: [{ virtualNetworkResourceId: virtualNetworkResourceId }]
     }
   }
 ]
@@ -318,7 +338,7 @@ module logAnalyticsWorkspace 'br/public:avm/res/operational-insights/workspace:0
 var logAnalyticsWorkspaceResourceId = useExistingLogAnalytics ? existingLogAnalyticsWorkspaceId : logAnalyticsWorkspace!.outputs.resourceId
 
 // Virtual Network with NSGs and Subnets
-module virtualNetwork 'modules/virtualNetwork.bicep' = if (enablePrivateNetworking) {
+module virtualNetwork 'modules/virtualNetwork.bicep' = if (enablePrivateNetworking && !useExistingVirtualNetwork) {
   name: take('module.virtualNetwork.${solutionSuffix}', 64)
   params: {
     name: 'vnet-${enterpriseBaseLower}'
@@ -330,15 +350,27 @@ module virtualNetwork 'modules/virtualNetwork.bicep' = if (enablePrivateNetworki
     enableTelemetry: enableTelemetry
   }
 }
+var virtualNetworkResourceId = enablePrivateNetworking
+  ? (useExistingVirtualNetwork ? existingVirtualNetworkResourceId : virtualNetwork!.outputs.resourceId)
+  : ''
+var pepsSubnetResourceId = enablePrivateNetworking
+  ? (useExistingVirtualNetwork ? existingPrivateEndpointsSubnetResourceId : virtualNetwork!.outputs.pepsSubnetResourceId)
+  : ''
+var webSubnetResourceId = enablePrivateNetworking
+  ? (useExistingVirtualNetwork ? existingAksSubnetResourceId : virtualNetwork!.outputs.webSubnetResourceId)
+  : ''
+var jumpboxSubnetResourceId = enablePrivateNetworking && enableBastionAndJumpbox
+  ? (useExistingVirtualNetwork ? existingJumpboxSubnetResourceId : virtualNetwork!.outputs.jumpboxSubnetResourceId)
+  : ''
 // Azure Bastion Host
 var bastionHostName = 'bas-${enterpriseBaseLower}'
-module bastionHost 'br/public:avm/res/network/bastion-host:0.6.1' = if (enablePrivateNetworking) {
+module bastionHost 'br/public:avm/res/network/bastion-host:0.6.1' = if (enablePrivateNetworking && enableBastionAndJumpbox) {
   name: take('avm.res.network.bastion-host.${bastionHostName}', 64)
   params: {
     name: bastionHostName
     skuName: 'Standard'
     location: solutionLocation
-    virtualNetworkResourceId: virtualNetwork!.outputs.resourceId
+    virtualNetworkResourceId: virtualNetworkResourceId
     diagnosticSettings: [
       {
         name: 'bastionDiagnostics'
@@ -362,7 +394,7 @@ module bastionHost 'br/public:avm/res/network/bastion-host:0.6.1' = if (enablePr
 
 // Jumpbox Virtual Machine
 var jumpboxVmName = take('vmjump${enterpriseBaseLowerNoHyphen}', 15)
-module jumpboxVM 'br/public:avm/res/compute/virtual-machine:0.15.0' = if (enablePrivateNetworking) {
+module jumpboxVM 'br/public:avm/res/compute/virtual-machine:0.15.0' = if (enablePrivateNetworking && enableBastionAndJumpbox) {
   name: take('avm.res.compute.virtual-machine.${jumpboxVmName}', 64)
   params: {
     name: take(jumpboxVmName, 15) // Shorten VM name to 15 characters to avoid Azure limits
@@ -392,7 +424,7 @@ module jumpboxVM 'br/public:avm/res/compute/virtual-machine:0.15.0' = if (enable
         ipConfigurations: [
           {
             name: 'ipconfig1'
-            subnetResourceId: virtualNetwork!.outputs.jumpboxSubnetResourceId
+            subnetResourceId: jumpboxSubnetResourceId
           }
         ]
         diagnosticSettings: [
@@ -491,7 +523,7 @@ module avmCosmosDB 'br/public:avm/res/document-db/database-account:0.15.0' = {
               ]
             }
             service: 'MongoDB'
-            subnetResourceId: virtualNetwork!.outputs.pepsSubnetResourceId // Use the private endpoints subnet
+            subnetResourceId: pepsSubnetResourceId // Use the private endpoints subnet
           }
         ]
       : []
@@ -673,7 +705,7 @@ module avmAppConfigUpdated 'br/public:avm/res/app-configuration/configuration-st
                 }
               ]
             }
-            subnetResourceId: virtualNetwork!.outputs.pepsSubnetResourceId
+            subnetResourceId: pepsSubnetResourceId
           }
         ]
       : []
@@ -725,7 +757,7 @@ module avmStorageAccount 'br/public:avm/res/storage/storage-account:0.20.0' = {
                 }
               ]
             }
-            subnetResourceId: virtualNetwork!.outputs.pepsSubnetResourceId
+            subnetResourceId: pepsSubnetResourceId
             service: 'blob'
           }
           {
@@ -738,7 +770,7 @@ module avmStorageAccount 'br/public:avm/res/storage/storage-account:0.20.0' = {
                 }
               ]
             }
-            subnetResourceId: virtualNetwork!.outputs.pepsSubnetResourceId
+            subnetResourceId: pepsSubnetResourceId
             service: 'queue'
           }
         ]
@@ -809,7 +841,7 @@ module avmSearchSearchServicesUpdate 'br/public:avm/res/search/search-service:0.
                 { privateDnsZoneResourceId: avmPrivateDnsZones[dnsZoneIndex.search]!.outputs.resourceId }
               ]
             }
-            subnetResourceId: virtualNetwork!.outputs.pepsSubnetResourceId
+            subnetResourceId: pepsSubnetResourceId
           }
         ]
       : []
@@ -846,7 +878,7 @@ module avmOpenAi 'br/public:avm/res/cognitive-services/account:0.13.2' = {
       ? [
           {
             name: 'PEP-OAI-${enterpriseBaseUpper}'
-            subnetResourceId: virtualNetwork!.outputs.pepsSubnetResourceId
+            subnetResourceId: pepsSubnetResourceId
             service: 'account'
             privateDnsZoneGroup: {
               privateDnsZoneGroupConfigs: [
@@ -906,7 +938,7 @@ module documentIntelligence 'br/public:avm/res/cognitive-services/account:0.13.2
       ? [
           {
             name: 'PEP-DI-${enterpriseBaseUpper}'
-            subnetResourceId: virtualNetwork!.outputs.pepsSubnetResourceId
+            subnetResourceId: pepsSubnetResourceId
             service: 'account'
             privateDnsZoneGroup: {
               privateDnsZoneGroupConfigs: [
@@ -968,7 +1000,7 @@ module managedCluster 'br/public:avm/res/container-service/managed-cluster:0.10.
         scaleSetEvictionPolicy: 'Delete'
         scaleSetPriority: 'Regular'
      // Use the dedicated AKS subnet to avoid subnet delegation conflicts
-         vnetSubnetResourceId: enablePrivateNetworking ? virtualNetwork!.outputs.webSubnetResourceId : null
+         vnetSubnetResourceId: enablePrivateNetworking ? webSubnetResourceId : null
       }
     ]
     autoNodeOsUpgradeProfileUpgradeChannel: 'Unmanaged'

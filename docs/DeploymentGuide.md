@@ -161,6 +161,12 @@ To optimize costs and integrate with your existing Azure infrastructure, you can
 **Supported Resources for Reuse:**
 
 - **Log Analytics Workspace:** Integrate with your existing monitoring infrastructure by reusing an established Log Analytics workspace for centralized logging and monitoring. [Configuration Guide](./re-use-log-analytics.md)
+- **Virtual Network and Subnets:** Reuse an existing VNet for private networking instead of creating a new VNet in the deployment resource group. [Configuration Guide](./re-use-vnet.md)
+
+When reusing an existing VNet, run the preflight checker before `azd up`:
+```powershell
+.\Deployment\validate-existing-vnet.ps1
+```
 
 **Key Benefits:**
 - **Cost Optimization:** Eliminate duplicate resource charges
