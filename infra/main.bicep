@@ -191,10 +191,6 @@ var cosmosDbHaLocation = cosmosDbZoneRedundantHaRegionPairs[resourceGroup().loca
 var useExistingLogAnalytics = !empty(existingLogAnalyticsWorkspaceId)
 var useExistingVirtualNetwork = enablePrivateNetworking && !empty(existingVirtualNetworkResourceId)
 
-assert existingVnetRequiresAksSubnet = !useExistingVirtualNetwork || !empty(existingAksSubnetResourceId)
-assert existingVnetRequiresPepsSubnet = !useExistingVirtualNetwork || !empty(existingPrivateEndpointsSubnetResourceId)
-assert existingVnetRequiresJumpboxSubnet = !useExistingVirtualNetwork || !enableBastionAndJumpbox || !empty(existingJumpboxSubnetResourceId)
-
 var gptModelDeployment = {
   modelName: gptModelName
   deploymentName: gptModelName

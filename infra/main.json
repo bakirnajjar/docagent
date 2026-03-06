@@ -5,8 +5,8 @@
   "metadata": {
     "_generator": {
       "name": "bicep",
-      "version": "0.40.2.10011",
-      "templateHash": "8417814553440700358"
+      "version": "0.38.33.27573",
+      "templateHash": "4653898304530196281"
     }
   },
   "parameters": {
@@ -32,6 +32,15 @@
       "maxLength": 5,
       "metadata": {
         "description": "Optional. A unique token for the solution. This is used to ensure resource names are unique for global resources. Defaults to a 5-character substring of the unique string generated from the subscription ID, resource group name, and solution name."
+      }
+    },
+    "enterpriseNameBase": {
+      "type": "string",
+      "defaultValue": "ATR-AEN-CA-PRD-01",
+      "minLength": 5,
+      "maxLength": 40,
+      "metadata": {
+        "description": "Optional. Enterprise naming base used for resource names. Example: ATR-AEN-CA-PRD-01."
       }
     },
     "gptModelDeploymentType": {
@@ -150,6 +159,41 @@
         "description": "Optional. Enable private networking for applicable resources, aligned with the WAF recommendations. Defaults to false."
       }
     },
+    "existingVirtualNetworkResourceId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional. Existing Virtual Network resource ID to reuse when private networking is enabled. If empty, the template creates a new VNet."
+      }
+    },
+    "existingAksSubnetResourceId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional. Existing subnet resource ID for AKS nodes. Required when existingVirtualNetworkResourceId is set."
+      }
+    },
+    "existingPrivateEndpointsSubnetResourceId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional. Existing subnet resource ID for private endpoints. Required when existingVirtualNetworkResourceId is set."
+      }
+    },
+    "existingJumpboxSubnetResourceId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional. Existing subnet resource ID for jumpbox VM NIC. Required when existingVirtualNetworkResourceId is set."
+      }
+    },
+    "enableBastionAndJumpbox": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Optional. Deploy Bastion and Jumpbox resources when private networking is enabled. Set to false to skip both resources."
+      }
+    },
     "enableMonitoring": {
       "type": "bool",
       "defaultValue": false,
@@ -194,6 +238,10 @@
   },
   "variables": {
     "solutionSuffix": "[toLower(trim(replace(replace(replace(replace(replace(replace(format('{0}{1}', parameters('solutionName'), parameters('solutionUniqueToken')), '-', ''), '_', ''), '.', ''), '/', ''), ' ', ''), '*', '')))]",
+    "enterpriseBaseValue": "[if(empty(trim(parameters('enterpriseNameBase'))), 'ATR-AEN-CA-PRD-01', parameters('enterpriseNameBase'))]",
+    "enterpriseBaseUpper": "[toUpper(trim(replace(replace(variables('enterpriseBaseValue'), '_', '-'), ' ', '-')))]",
+    "enterpriseBaseLower": "[toLower(variables('enterpriseBaseUpper'))]",
+    "enterpriseBaseLowerNoHyphen": "[replace(variables('enterpriseBaseLower'), '-', '')]",
     "solutionLocation": "[if(empty(parameters('location')), resourceGroup().location, parameters('location'))]",
     "replicaRegionPairs": {
       "australiaeast": "australiasoutheast",
@@ -204,6 +252,8 @@
       "japaneast": "eastasia",
       "northeurope": "westeurope",
       "southeastasia": "eastasia",
+      "uaecentral": "uaenorth",
+      "uaenorth": "uaecentral",
       "uksouth": "westeurope",
       "westeurope": "northeurope"
     },
@@ -217,11 +267,14 @@
       "japaneast": "australiaeast",
       "northeurope": "westeurope",
       "southeastasia": "eastasia",
+      "uaecentral": "uaenorth",
+      "uaenorth": "uaecentral",
       "uksouth": "westeurope",
       "westeurope": "northeurope"
     },
     "cosmosDbHaLocation": "[variables('cosmosDbZoneRedundantHaRegionPairs')[resourceGroup().location]]",
     "useExistingLogAnalytics": "[not(empty(parameters('existingLogAnalyticsWorkspaceId')))]",
+    "useExistingVirtualNetwork": "[and(parameters('enablePrivateNetworking'), not(empty(parameters('existingVirtualNetworkResourceId'))))]",
     "gptModelDeployment": {
       "modelName": "[parameters('gptModelName')]",
       "deploymentName": "[parameters('gptModelName')]",
@@ -282,16 +335,18 @@
       "appConfig": 7,
       "containerRegistry": 8
     },
-    "logAnalyticsWorkspaceResourceName": "[format('log-{0}', variables('solutionSuffix'))]",
-    "bastionHostName": "[format('bas-{0}', variables('solutionSuffix'))]",
-    "jumpboxVmName": "[take(format('vm-jumpbox-{0}', variables('solutionSuffix')), 15)]",
-    "userAssignedIdentityResourceName": "[format('id-{0}', variables('solutionSuffix'))]",
-    "appConfigName": "[format('appcs-{0}', variables('solutionSuffix'))]",
-    "storageAccountName": "[format('st{0}', variables('solutionSuffix'))]",
-    "aiSearchName": "[format('srch-{0}', variables('solutionSuffix'))]",
-    "openAiAccountName": "[format('oai-{0}', variables('solutionSuffix'))]",
-    "docIntelAccountName": "[format('di-{0}', variables('solutionSuffix'))]",
-    "applicationInsightsResourceName": "[format('appi-{0}', variables('solutionSuffix'))]"
+    "logAnalyticsWorkspaceResourceName": "[format('LOG-{0}', variables('enterpriseBaseUpper'))]",
+    "bastionHostName": "[format('bas-{0}', variables('enterpriseBaseLower'))]",
+    "jumpboxVmName": "[take(format('vmjump{0}', variables('enterpriseBaseLowerNoHyphen')), 15)]",
+    "userAssignedIdentityResourceName": "[format('ID-{0}', variables('enterpriseBaseUpper'))]",
+    "appConfigName": "[format('APPCS-{0}', variables('enterpriseBaseUpper'))]",
+    "storageAccountName": "[take(format('st{0}', variables('enterpriseBaseLowerNoHyphen')), 24)]",
+    "aiSearchName": "[format('srch-{0}', variables('enterpriseBaseLower'))]",
+    "openAiAccountName": "[format('OAI-{0}', variables('enterpriseBaseUpper'))]",
+    "docIntelAccountName": "[format('DI-{0}', variables('enterpriseBaseUpper'))]",
+    "aksClusterName": "[format('AKS-{0}', variables('enterpriseBaseUpper'))]",
+    "aksDnsPrefix": "[format('aks-{0}', variables('enterpriseBaseLower'))]",
+    "applicationInsightsResourceName": "[format('APPI-{0}', variables('enterpriseBaseUpper'))]"
   },
   "resources": {
     "resourceGroupTags": {
@@ -340,7 +395,7 @@
           "virtualNetworkLinks": {
             "value": [
               {
-                "virtualNetworkResourceId": "[reference('virtualNetwork').outputs.resourceId.value]"
+                "virtualNetworkResourceId": "[if(parameters('enablePrivateNetworking'), if(variables('useExistingVirtualNetwork'), parameters('existingVirtualNetworkResourceId'), reference('virtualNetwork').outputs.resourceId.value), '')]"
               }
             ]
           }
@@ -6591,7 +6646,7 @@
       }
     },
     "virtualNetwork": {
-      "condition": "[parameters('enablePrivateNetworking')]",
+      "condition": "[and(parameters('enablePrivateNetworking'), not(variables('useExistingVirtualNetwork')))]",
       "type": "Microsoft.Resources/deployments",
       "apiVersion": "2025-04-01",
       "name": "[take(format('module.virtualNetwork.{0}', variables('solutionSuffix')), 64)]",
@@ -6602,7 +6657,7 @@
         "mode": "Incremental",
         "parameters": {
           "name": {
-            "value": "[format('vnet-{0}', variables('solutionSuffix'))]"
+            "value": "[format('vnet-{0}', variables('enterpriseBaseLower'))]"
           },
           "addressPrefixes": {
             "value": [
@@ -6617,7 +6672,7 @@
           },
           "logAnalyticsWorkspaceId": "[if(variables('useExistingLogAnalytics'), createObject('value', parameters('existingLogAnalyticsWorkspaceId')), createObject('value', reference('logAnalyticsWorkspace').outputs.resourceId.value))]",
           "resourceSuffix": {
-            "value": "[variables('solutionSuffix')]"
+            "value": "[variables('enterpriseBaseLower')]"
           },
           "enableTelemetry": {
             "value": "[parameters('enableTelemetry')]"
@@ -6630,8 +6685,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.40.2.10011",
-              "templateHash": "5819780095460630914"
+              "version": "0.38.33.27573",
+              "templateHash": "5146299486242561360"
             }
           },
           "definitions": {
@@ -9431,7 +9486,7 @@
       ]
     },
     "bastionHost": {
-      "condition": "[parameters('enablePrivateNetworking')]",
+      "condition": "[and(parameters('enablePrivateNetworking'), parameters('enableBastionAndJumpbox'))]",
       "type": "Microsoft.Resources/deployments",
       "apiVersion": "2025-04-01",
       "name": "[take(format('avm.res.network.bastion-host.{0}', variables('bastionHostName')), 64)]",
@@ -9450,9 +9505,7 @@
           "location": {
             "value": "[variables('solutionLocation')]"
           },
-          "virtualNetworkResourceId": {
-            "value": "[reference('virtualNetwork').outputs.resourceId.value]"
-          },
+          "virtualNetworkResourceId": "[if(parameters('enablePrivateNetworking'), if(variables('useExistingVirtualNetwork'), createObject('value', parameters('existingVirtualNetworkResourceId')), createObject('value', reference('virtualNetwork').outputs.resourceId.value)), createObject('value', ''))]",
           "diagnosticSettings": {
             "value": [
               {
@@ -10750,7 +10803,7 @@
       ]
     },
     "jumpboxVM": {
-      "condition": "[parameters('enablePrivateNetworking')]",
+      "condition": "[and(parameters('enablePrivateNetworking'), parameters('enableBastionAndJumpbox'))]",
       "type": "Microsoft.Resources/deployments",
       "apiVersion": "2025-04-01",
       "name": "[take(format('avm.res.compute.virtual-machine.{0}', variables('jumpboxVmName')), 64)]",
@@ -10810,7 +10863,7 @@
                 "ipConfigurations": [
                   {
                     "name": "ipconfig1",
-                    "subnetResourceId": "[reference('virtualNetwork').outputs.jumpboxSubnetResourceId.value]"
+                    "subnetResourceId": "[if(and(parameters('enablePrivateNetworking'), parameters('enableBastionAndJumpbox')), if(variables('useExistingVirtualNetwork'), parameters('existingJumpboxSubnetResourceId'), reference('virtualNetwork').outputs.jumpboxSubnetResourceId.value), '')]"
                   }
                 ],
                 "diagnosticSettings": [
@@ -19586,7 +19639,7 @@
         "mode": "Incremental",
         "parameters": {
           "acrName": {
-            "value": "[format('cr{0}', replace(variables('solutionSuffix'), '-', ''))]"
+            "value": "[take(format('cr{0}', variables('enterpriseBaseLowerNoHyphen')), 50)]"
           },
           "location": {
             "value": "[variables('solutionLocation')]"
@@ -19620,8 +19673,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.40.2.10011",
-              "templateHash": "11752366541769527004"
+              "version": "0.38.33.27573",
+              "templateHash": "6785011804099641616"
             },
             "name": "Container Registry Module"
           },
@@ -22835,7 +22888,7 @@
         "mode": "Incremental",
         "parameters": {
           "name": {
-            "value": "[format('cosmos-{0}', variables('solutionSuffix'))]"
+            "value": "[format('cosmos-{0}', variables('enterpriseBaseLower'))]"
           },
           "location": {
             "value": "[variables('solutionLocation')]"
@@ -22879,7 +22932,7 @@
               "virtualNetworkRules": []
             }
           },
-          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('cosmosdb-private-endpoint-{0}', variables('solutionSuffix')), 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').cosmosDB)).outputs.resourceId.value))), 'service', 'MongoDB', 'subnetResourceId', reference('virtualNetwork').outputs.pepsSubnetResourceId.value))), createObject('value', createArray()))]",
+          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('PEP-COSMOS-{0}', variables('enterpriseBaseUpper')), 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').cosmosDB)).outputs.resourceId.value))), 'service', 'MongoDB', 'subnetResourceId', if(parameters('enablePrivateNetworking'), if(variables('useExistingVirtualNetwork'), parameters('existingPrivateEndpointsSubnetResourceId'), reference('virtualNetwork').outputs.pepsSubnetResourceId.value), '')))), createObject('value', createArray()))]",
           "zoneRedundant": "[if(parameters('enableRedundancy'), createObject('value', true()), createObject('value', false()))]",
           "capabilitiesToAdd": {
             "value": [
@@ -28821,7 +28874,7 @@
             "value": true
           },
           "publicNetworkAccess": "[if(parameters('enablePrivateNetworking'), createObject('value', 'Disabled'), createObject('value', 'Enabled'))]",
-          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('pep-appconfig-{0}', variables('solutionSuffix')), 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('name', 'appconfig-dns-zone-group', 'privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').appConfig)).outputs.resourceId.value))), 'subnetResourceId', reference('virtualNetwork').outputs.pepsSubnetResourceId.value))), createObject('value', createArray()))]"
+          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('PEP-APPCS-{0}', variables('enterpriseBaseUpper')), 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('name', 'appconfig-dns-zone-group', 'privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').appConfig)).outputs.resourceId.value))), 'subnetResourceId', if(parameters('enablePrivateNetworking'), if(variables('useExistingVirtualNetwork'), parameters('existingPrivateEndpointsSubnetResourceId'), reference('virtualNetwork').outputs.pepsSubnetResourceId.value), '')))), createObject('value', createArray()))]"
         },
         "template": {
           "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
@@ -30855,7 +30908,7 @@
           },
           "allowBlobPublicAccess": "[if(parameters('enablePrivateNetworking'), createObject('value', true()), createObject('value', false()))]",
           "publicNetworkAccess": "[if(parameters('enablePrivateNetworking'), createObject('value', 'Disabled'), createObject('value', 'Enabled'))]",
-          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('pep-blob-{0}', variables('solutionSuffix')), 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('name', 'storage-dns-zone-group-blob', 'privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').storageBlob)).outputs.resourceId.value))), 'subnetResourceId', reference('virtualNetwork').outputs.pepsSubnetResourceId.value, 'service', 'blob'), createObject('name', format('pep-queue-{0}', variables('solutionSuffix')), 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('name', 'storage-dns-zone-group-queue', 'privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').storageQueue)).outputs.resourceId.value))), 'subnetResourceId', reference('virtualNetwork').outputs.pepsSubnetResourceId.value, 'service', 'queue'))), createObject('value', createArray()))]",
+          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('PEP-BLOB-{0}', variables('enterpriseBaseUpper')), 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('name', 'storage-dns-zone-group-blob', 'privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').storageBlob)).outputs.resourceId.value))), 'subnetResourceId', if(parameters('enablePrivateNetworking'), if(variables('useExistingVirtualNetwork'), parameters('existingPrivateEndpointsSubnetResourceId'), reference('virtualNetwork').outputs.pepsSubnetResourceId.value), ''), 'service', 'blob'), createObject('name', format('PEP-QUEUE-{0}', variables('enterpriseBaseUpper')), 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('name', 'storage-dns-zone-group-queue', 'privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').storageQueue)).outputs.resourceId.value))), 'subnetResourceId', if(parameters('enablePrivateNetworking'), if(variables('useExistingVirtualNetwork'), parameters('existingPrivateEndpointsSubnetResourceId'), reference('virtualNetwork').outputs.pepsSubnetResourceId.value), ''), 'service', 'queue'))), createObject('value', createArray()))]",
           "blobServices": {
             "value": {
               "corsRules": [],
@@ -36622,7 +36675,7 @@
             "value": "free"
           },
           "publicNetworkAccess": "[if(parameters('enablePrivateNetworking'), createObject('value', 'Disabled'), createObject('value', 'Enabled'))]",
-          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('pep-{0}', variables('aiSearchName')), 'customNetworkInterfaceName', format('nic-{0}', variables('aiSearchName')), 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').search)).outputs.resourceId.value))), 'subnetResourceId', reference('virtualNetwork').outputs.pepsSubnetResourceId.value))), createObject('value', createArray()))]"
+          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('PEP-SRCH-{0}', variables('enterpriseBaseUpper')), 'customNetworkInterfaceName', format('nic-{0}', variables('aiSearchName')), 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').search)).outputs.resourceId.value))), 'subnetResourceId', if(parameters('enablePrivateNetworking'), if(variables('useExistingVirtualNetwork'), parameters('existingPrivateEndpointsSubnetResourceId'), reference('virtualNetwork').outputs.pepsSubnetResourceId.value), '')))), createObject('value', createArray()))]"
         },
         "template": {
           "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
@@ -38963,7 +39016,7 @@
               "bypass": "AzureServices"
             }
           },
-          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('pep-openai-{0}', variables('solutionSuffix')), 'subnetResourceId', reference('virtualNetwork').outputs.pepsSubnetResourceId.value, 'service', 'account', 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('name', 'openai-dns-zone-group', 'privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').openAI)).outputs.resourceId.value)))))), createObject('value', createArray()))]",
+          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('PEP-OAI-{0}', variables('enterpriseBaseUpper')), 'subnetResourceId', if(parameters('enablePrivateNetworking'), if(variables('useExistingVirtualNetwork'), parameters('existingPrivateEndpointsSubnetResourceId'), reference('virtualNetwork').outputs.pepsSubnetResourceId.value), ''), 'service', 'account', 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('name', 'openai-dns-zone-group', 'privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').openAI)).outputs.resourceId.value)))))), createObject('value', createArray()))]",
           "roleAssignments": {
             "value": [
               {
@@ -41559,7 +41612,7 @@
               "defaultAction": "[if(parameters('enablePrivateNetworking'), 'Deny', 'Allow')]"
             }
           },
-          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('pep-docintel-{0}', variables('solutionSuffix')), 'subnetResourceId', reference('virtualNetwork').outputs.pepsSubnetResourceId.value, 'service', 'account', 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('name', 'docintel-dns-zone-group', 'privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').cognitiveServices)).outputs.resourceId.value)))))), createObject('value', createArray()))]",
+          "privateEndpoints": "[if(parameters('enablePrivateNetworking'), createObject('value', createArray(createObject('name', format('PEP-DI-{0}', variables('enterpriseBaseUpper')), 'subnetResourceId', if(parameters('enablePrivateNetworking'), if(variables('useExistingVirtualNetwork'), parameters('existingPrivateEndpointsSubnetResourceId'), reference('virtualNetwork').outputs.pepsSubnetResourceId.value), ''), 'service', 'account', 'privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('name', 'docintel-dns-zone-group', 'privateDnsZoneResourceId', reference(format('avmPrivateDnsZones[{0}]', variables('dnsZoneIndex').cognitiveServices)).outputs.resourceId.value)))))), createObject('value', createArray()))]",
           "roleAssignments": {
             "value": [
               {
@@ -44110,7 +44163,7 @@
     "managedCluster": {
       "type": "Microsoft.Resources/deployments",
       "apiVersion": "2025-04-01",
-      "name": "[take(format('avm.res.container-service.managed-cluster.aks-{0}', variables('solutionSuffix')), 64)]",
+      "name": "[take(format('avm.res.container-service.managed-cluster.{0}', variables('aksClusterName')), 64)]",
       "properties": {
         "expressionEvaluationOptions": {
           "scope": "inner"
@@ -44118,7 +44171,7 @@
         "mode": "Incremental",
         "parameters": {
           "name": {
-            "value": "[format('aks-{0}', variables('solutionSuffix'))]"
+            "value": "[variables('aksClusterName')]"
           },
           "location": {
             "value": "[variables('solutionLocation')]"
@@ -44133,7 +44186,7 @@
             "value": "1.32.7"
           },
           "dnsPrefix": {
-            "value": "[format('aks-{0}', variables('solutionSuffix'))]"
+            "value": "[variables('aksDnsPrefix')]"
           },
           "enableRBAC": {
             "value": true
@@ -44172,7 +44225,7 @@
                 "enableAutoScaling": true,
                 "scaleSetEvictionPolicy": "Delete",
                 "scaleSetPriority": "Regular",
-                "vnetSubnetResourceId": "[if(parameters('enablePrivateNetworking'), reference('virtualNetwork').outputs.webSubnetResourceId.value, null())]"
+                "vnetSubnetResourceId": "[if(parameters('enablePrivateNetworking'), if(parameters('enablePrivateNetworking'), if(variables('useExistingVirtualNetwork'), parameters('existingAksSubnetResourceId'), reference('virtualNetwork').outputs.webSubnetResourceId.value), ''), null())]"
               }
             ]
           },
@@ -44188,8 +44241,14 @@
           "networkPlugin": {
             "value": "azure"
           },
+          "networkPluginMode": {
+            "value": "overlay"
+          },
           "networkPolicy": {
             "value": "azure"
+          },
+          "podCidr": {
+            "value": "10.244.0.0/16"
           },
           "omsAgentEnabled": {
             "value": true
