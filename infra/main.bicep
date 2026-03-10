@@ -73,16 +73,7 @@ param embeddingModelCapacity int = 100
 @description('Optional: Existing Log Analytics Workspace Resource ID')
 param existingLogAnalyticsWorkspaceId string = ''
 
-@description('Optional. Admin username for the Jumpbox Virtual Machine. Set to custom value if enablePrivateNetworking is true.')
-@secure()
-param vmAdminUsername string?
 
-@description('Optional. Admin password for the Jumpbox Virtual Machine. Set to custom value if enablePrivateNetworking is true.')
-@secure()
-param vmAdminPassword string?
-
-@description('Optional. Size of the Jumpbox Virtual Machine when created. Set to custom value if enablePrivateNetworking is true.')
-param vmSize string = 'Standard_DS2_v2'
 
 @description('Optional. The tags to apply to all deployed Azure resources.')
 param tags resourceInput<'Microsoft.Resources/resourceGroups@2025-04-01'>.tags = {}
@@ -90,23 +81,20 @@ param tags resourceInput<'Microsoft.Resources/resourceGroups@2025-04-01'>.tags =
 @description('Optional. Enable/Disable usage telemetry for module.')
 param enableTelemetry bool = true
 
-@description('Optional. Enable private networking for applicable resources, aligned with the WAF recommendations. Defaults to false.')
-param enablePrivateNetworking bool = false
+@description('Optional. Enable private networking for applicable resources, aligned with the WAF recommendations. Defaults to true.')
+param enablePrivateNetworking bool = true
 
-@description('Optional. Existing Virtual Network resource ID to reuse when private networking is enabled. If empty, the template creates a new VNet.')
-param existingVirtualNetworkResourceId string = ''
+@description('Required. Existing Virtual Network resource ID. The template always uses an existing VNet and never creates a new one.')
+@minLength(1)
+param existingVirtualNetworkResourceId string
 
-@description('Optional. Existing subnet resource ID for AKS nodes. Required when existingVirtualNetworkResourceId is set.')
-param existingAksSubnetResourceId string = ''
+@description('Required. Existing subnet resource ID for AKS nodes.')
+@minLength(1)
+param existingAksSubnetResourceId string
 
-@description('Optional. Existing subnet resource ID for private endpoints. Required when existingVirtualNetworkResourceId is set.')
-param existingPrivateEndpointsSubnetResourceId string = ''
-
-@description('Optional. Existing subnet resource ID for jumpbox VM NIC. Required when existingVirtualNetworkResourceId is set.')
-param existingJumpboxSubnetResourceId string = ''
-
-@description('Optional. Deploy Bastion and Jumpbox resources when private networking is enabled. Set to false to skip both resources.')
-param enableBastionAndJumpbox bool = true
+@description('Required. Existing subnet resource ID for private endpoints.')
+@minLength(1)
+param existingPrivateEndpointsSubnetResourceId string
 
 @description('Optional. Enable monitoring applicable resources, aligned with the Well Architected Framework recommendations. This setting enables Application Insights and Log Analytics and configures all the resources applicable resources to send logs. Defaults to false.')
 param enableMonitoring bool = false
@@ -189,7 +177,7 @@ var cosmosDbHaLocation = cosmosDbZoneRedundantHaRegionPairs[resourceGroup().loca
 
 // Extracts subscription, resource group, and workspace name from the resource ID when using an existing Log Analytics workspace
 var useExistingLogAnalytics = !empty(existingLogAnalyticsWorkspaceId)
-var useExistingVirtualNetwork = enablePrivateNetworking && !empty(existingVirtualNetworkResourceId)
+
 
 var gptModelDeployment = {
   modelName: gptModelName
@@ -333,119 +321,11 @@ module logAnalyticsWorkspace 'br/public:avm/res/operational-insights/workspace:0
 }
 var logAnalyticsWorkspaceResourceId = useExistingLogAnalytics ? existingLogAnalyticsWorkspaceId : logAnalyticsWorkspace!.outputs.resourceId
 
-// Virtual Network with NSGs and Subnets
-module virtualNetwork 'modules/virtualNetwork.bicep' = if (enablePrivateNetworking && !useExistingVirtualNetwork) {
-  name: take('module.virtualNetwork.${solutionSuffix}', 64)
-  params: {
-    name: 'vnet-${enterpriseBaseLower}'
-    addressPrefixes: ['10.0.0.0/20'] // 4096 addresses (enough for 8 /23 subnets or 16 /24)
-    location: solutionLocation
-    tags: tags
-    logAnalyticsWorkspaceId: logAnalyticsWorkspaceResourceId
-    resourceSuffix: enterpriseBaseLower
-    enableTelemetry: enableTelemetry
-  }
-}
-var virtualNetworkResourceId = enablePrivateNetworking
-  ? (useExistingVirtualNetwork ? existingVirtualNetworkResourceId : virtualNetwork!.outputs.resourceId)
-  : ''
-var pepsSubnetResourceId = enablePrivateNetworking
-  ? (useExistingVirtualNetwork ? existingPrivateEndpointsSubnetResourceId : virtualNetwork!.outputs.pepsSubnetResourceId)
-  : ''
-var webSubnetResourceId = enablePrivateNetworking
-  ? (useExistingVirtualNetwork ? existingAksSubnetResourceId : virtualNetwork!.outputs.webSubnetResourceId)
-  : ''
-var jumpboxSubnetResourceId = enablePrivateNetworking && enableBastionAndJumpbox
-  ? (useExistingVirtualNetwork ? existingJumpboxSubnetResourceId : virtualNetwork!.outputs.jumpboxSubnetResourceId)
-  : ''
-// Azure Bastion Host
-var bastionHostName = 'bas-${enterpriseBaseLower}'
-module bastionHost 'br/public:avm/res/network/bastion-host:0.6.1' = if (enablePrivateNetworking && enableBastionAndJumpbox) {
-  name: take('avm.res.network.bastion-host.${bastionHostName}', 64)
-  params: {
-    name: bastionHostName
-    skuName: 'Standard'
-    location: solutionLocation
-    virtualNetworkResourceId: virtualNetworkResourceId
-    diagnosticSettings: [
-      {
-        name: 'bastionDiagnostics'
-        workspaceResourceId: logAnalyticsWorkspaceResourceId
-        logCategoriesAndGroups: [
-          {
-            categoryGroup: 'allLogs'
-            enabled: true
-          }
-        ]
-      }
-    ]
-    tags: tags
-    enableTelemetry: enableTelemetry
-    publicIPAddressObject: {
-      name: 'pip-${bastionHostName}'
-      zones: []
-    }
-  }
-}
+// Virtual Network - always uses an existing VNet (no new VNet creation)
+var virtualNetworkResourceId = enablePrivateNetworking ? existingVirtualNetworkResourceId : ''
+var pepsSubnetResourceId = enablePrivateNetworking ? existingPrivateEndpointsSubnetResourceId : ''
+var webSubnetResourceId = enablePrivateNetworking ? existingAksSubnetResourceId : ''
 
-// Jumpbox Virtual Machine
-var jumpboxVmName = take('vmjump${enterpriseBaseLowerNoHyphen}', 15)
-module jumpboxVM 'br/public:avm/res/compute/virtual-machine:0.15.0' = if (enablePrivateNetworking && enableBastionAndJumpbox) {
-  name: take('avm.res.compute.virtual-machine.${jumpboxVmName}', 64)
-  params: {
-    name: take(jumpboxVmName, 15) // Shorten VM name to 15 characters to avoid Azure limits
-    vmSize: vmSize ?? 'Standard_DS2_v2'
-    location: solutionLocation
-    adminUsername: vmAdminUsername ?? 'JumpboxAdminUser'
-    adminPassword: vmAdminPassword ?? 'JumpboxAdminP@ssw0rd1234!'
-    tags: tags
-    zone: 0
-    imageReference: {
-      offer: 'WindowsServer'
-      publisher: 'MicrosoftWindowsServer'
-      sku: '2019-datacenter'
-      version: 'latest'
-    }
-    osType: 'Windows'
-    osDisk: {
-      name: 'osdisk-${jumpboxVmName}'
-      managedDisk: {
-        storageAccountType: 'Standard_LRS'
-      }
-    }
-    encryptionAtHost: false // Some Azure subscriptions do not support encryption at host
-    nicConfigurations: [
-      {
-        name: 'nic-${jumpboxVmName}'
-        ipConfigurations: [
-          {
-            name: 'ipconfig1'
-            subnetResourceId: jumpboxSubnetResourceId
-          }
-        ]
-        diagnosticSettings: [
-          {
-            name: 'jumpboxDiagnostics'
-            workspaceResourceId: logAnalyticsWorkspaceResourceId
-            logCategoriesAndGroups: [
-              {
-                categoryGroup: 'allLogs'
-                enabled: true
-              }
-            ]
-            metricCategories: [
-              {
-                category: 'AllMetrics'
-                enabled: true
-              }
-            ]
-          }
-        ]
-      }
-    ]
-        enableTelemetry: enableTelemetry
-  }
-}
 // ========== User Assigned Identity ========== //
 // WAF best practices for identity and access management: https://learn.microsoft.com/en-us/azure/well-architected/security/identity-access
 var userAssignedIdentityResourceName = 'ID-${enterpriseBaseUpper}'
@@ -988,8 +868,11 @@ module managedCluster 'br/public:avm/res/container-service/managed-cluster:0.10.
         osType: 'Linux'
         mode: 'System'
         type: 'VirtualMachineScaleSets'
-        minCount: 1
-        maxCount: 2
+        minCount: 2
+        maxCount: 5
+        nodeTaints: [
+          'CriticalAddonsOnly=true:NoSchedule'
+        ]
 
         // WAF aligned configuration for Private Networking
         enableAutoScaling: true
@@ -997,6 +880,22 @@ module managedCluster 'br/public:avm/res/container-service/managed-cluster:0.10.
         scaleSetPriority: 'Regular'
      // Use the dedicated AKS subnet to avoid subnet delegation conflicts
          vnetSubnetResourceId: enablePrivateNetworking ? webSubnetResourceId : null
+      }
+    ]
+    agentPools: [
+      {
+        name: 'userpool'
+        vmSize: 'Standard_D4ds_v5'
+        count: 2
+        osType: 'Linux'
+        mode: 'User'
+        type: 'VirtualMachineScaleSets'
+        minCount: 2
+        maxCount: 5
+        enableAutoScaling: true
+        scaleSetEvictionPolicy: 'Delete'
+        scaleSetPriority: 'Regular'
+        vnetSubnetResourceId: enablePrivateNetworking ? webSubnetResourceId : null
       }
     ]
     autoNodeOsUpgradeProfileUpgradeChannel: 'Unmanaged'

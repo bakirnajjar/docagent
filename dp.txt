@@ -1,0 +1,24 @@
+azd auth login
+azd env new ATR-AEN-CA-PRD-V3
+
+azd env set AZURE_ENV_ENTERPRISE_NAME_BASE "ATR-AEN-CA-PRD-01-Banaj-V3"
+azd env set AZURE_ENV_NAME "ATR-AEN-CA-PRD-Banaj-V3"
+azd env set AZURE_LOCATION "uaenorth"
+azd env set AZURE_RESOURCE_GROUP "RG-ATR-AEN-CA-PRD-Banaj-V3"
+azd env set AZURE_ENV_OPENAI_LOCATION "uaenorth"
+
+# AI Model settings
+azd env set AZURE_ENV_MODEL_NAME "gpt-4.1-mini"
+azd env set AZURE_ENV_MODEL_VERSION "2025-04-14"
+azd env set AZURE_ENV_MODEL_CAPACITY 100
+azd env set AZURE_ENV_MODEL_DEPLOYMENT_TYPE "GlobalStandard"
+azd env set AZURE_ENV_EMBEDDING_MODEL_NAME "text-embedding-3-large"
+azd env set AZURE_ENV_EMBEDDING_MODEL_VERSION 1
+azd env set AZURE_ENV_EMBEDDING_MODEL_CAPACITY 100
+
+# VNet & Subnet IDs (REQUIRED)
+azd env set AZURE_ENV_EXISTING_VNET_RESOURCE_ID '/subscriptions/ecad4d0c-2724-4ff3-bc07-07a2b11a2b5f/resourceGroups/RG-ATR-AEN-CA-PRD-V3/providers/Microsoft.Network/virtualNetworks/VNET-ATR-AEN-CA-PRD-V3'
+azd env set AZURE_ENV_EXISTING_AKS_SUBNET_RESOURCE_ID '/subscriptions/ecad4d0c-2724-4ff3-bc07-07a2b11a2b5f/resourceGroups/RG-ATR-AEN-CA-PRD-V3/providers/Microsoft.Network/virtualNetworks/VNET-ATR-AEN-CA-PRD-V3/subnets/CA-Subnet'
+azd env set AZURE_ENV_EXISTING_PEPS_SUBNET_RESOURCE_ID '/subscriptions/ecad4d0c-2724-4ff3-bc07-07a2b11a2b5f/resourceGroups/RG-ATR-AEN-CA-PRD-V3/providers/Microsoft.Network/virtualNetworks/VNET-ATR-AEN-CA-PRD-V3/subnets/CA-Subnet'
+
+azd up

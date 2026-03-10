@@ -47,19 +47,10 @@
     "existingPrivateEndpointsSubnetResourceId": {
       "value": "${AZURE_ENV_EXISTING_PEPS_SUBNET_RESOURCE_ID}"
     },
-    "existingJumpboxSubnetResourceId": {
-      "value": "${AZURE_ENV_EXISTING_JUMPBOX_SUBNET_RESOURCE_ID}"
-    },
     "tags": {
       "value": {
         "solutionName": "${AZURE_ENV_NAME}"
       }
-    },
-    "vmAdminUsername": {
-      "value": "${AZURE_ENV_VM_ADMIN_USERNAME}"
-    },
-    "vmAdminPassword": {
-      "value": "${AZURE_ENV_VM_ADMIN_PASSWORD}"
     },
     "enableTelemetry": {
       "value": "${AZURE_ENV_ENABLE_TELEMETRY}"
@@ -68,9 +59,6 @@
       "value": true
     },
     "enablePrivateNetworking": {
-      "value": true
-    },
-    "enableBastionAndJumpbox": {
       "value": true
     },
     "enableScalability": {

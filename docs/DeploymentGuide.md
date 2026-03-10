@@ -131,16 +131,27 @@ Copy the contents from the production configuration file to your main parameters
 5. Select all existing content (Ctrl+A) and paste the copied content (Ctrl+V)
 6. Save the file (Ctrl+S)
 
-### 3.2 Set VM Credentials (Optional - Production Deployment Only)
+### 3.2 Set Existing VNet and Subnet IDs (Required)
 
-> **Note:** This section only applies if you selected **Production** deployment type in section 3.1. VMs are not deployed in the default Development/Testing configuration.
-
-By default, random GUIDs are generated for VM credentials. To set custom credentials:
+This template **requires** an existing Virtual Network and subnets. Set the following environment variables before deployment:
 
 ```shell
-azd env set AZURE_ENV_VM_ADMIN_USERNAME <your-username>
-azd env set AZURE_ENV_VM_ADMIN_PASSWORD <your-password>
+azd env set AZURE_ENV_EXISTING_VNET_RESOURCE_ID '/subscriptions/<sub-id>/resourceGroups/<rg>/providers/Microsoft.Network/virtualNetworks/<vnet>'
+azd env set AZURE_ENV_EXISTING_AKS_SUBNET_RESOURCE_ID '/subscriptions/<sub-id>/resourceGroups/<rg>/providers/Microsoft.Network/virtualNetworks/<vnet>/subnets/<aks-subnet>'
+azd env set AZURE_ENV_EXISTING_PEPS_SUBNET_RESOURCE_ID '/subscriptions/<sub-id>/resourceGroups/<rg>/providers/Microsoft.Network/virtualNetworks/<vnet>/subnets/<peps-subnet>'
 ```
+
+**Subnet Requirements:**
+- All subnets must belong to the same VNet.
+- The private endpoints subnet must have `privateEndpointNetworkPolicies` set to `Disabled`.
+- The AKS subnet must have enough free IP addresses for node scale-out.
+
+Run the preflight validation script to verify your configuration:
+```powershell
+.\Deployment\validate-existing-vnet.ps1
+```
+
+📖 **Detailed Guide:** See [Virtual Network Configuration](./re-use-vnet.md) for step-by-step instructions.
 
 ### 3.3 Advanced Configuration (Optional)
 
@@ -161,12 +172,7 @@ To optimize costs and integrate with your existing Azure infrastructure, you can
 **Supported Resources for Reuse:**
 
 - **Log Analytics Workspace:** Integrate with your existing monitoring infrastructure by reusing an established Log Analytics workspace for centralized logging and monitoring. [Configuration Guide](./re-use-log-analytics.md)
-- **Virtual Network and Subnets:** Reuse an existing VNet for private networking instead of creating a new VNet in the deployment resource group. [Configuration Guide](./re-use-vnet.md)
-
-When reusing an existing VNet, run the preflight checker before `azd up`:
-```powershell
-.\Deployment\validate-existing-vnet.ps1
-```
+- **Virtual Network and Subnets:** The template requires an existing VNet (configured in Step 3.2 above). [Configuration Guide](./re-use-vnet.md)
 
 **Key Benefits:**
 - **Cost Optimization:** Eliminate duplicate resource charges

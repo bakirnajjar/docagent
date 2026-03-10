@@ -6,13 +6,7 @@ param(
   [string]$AksSubnetResourceId = $env:AZURE_ENV_EXISTING_AKS_SUBNET_RESOURCE_ID,
 
   [Parameter(Mandatory = $false)]
-  [string]$PrivateEndpointsSubnetResourceId = $env:AZURE_ENV_EXISTING_PEPS_SUBNET_RESOURCE_ID,
-
-  [Parameter(Mandatory = $false)]
-  [string]$JumpboxSubnetResourceId = $env:AZURE_ENV_EXISTING_JUMPBOX_SUBNET_RESOURCE_ID,
-
-  [Parameter(Mandatory = $false)]
-  [bool]$EnableBastionAndJumpbox = $true
+  [string]$PrivateEndpointsSubnetResourceId = $env:AZURE_ENV_EXISTING_PEPS_SUBNET_RESOURCE_ID
 )
 
 $ErrorActionPreference = 'Stop'
@@ -113,7 +107,6 @@ function Ensure-ResourceExists {
 $VirtualNetworkResourceId = Normalize-Id -ResourceId $VirtualNetworkResourceId
 $AksSubnetResourceId = Normalize-Id -ResourceId $AksSubnetResourceId
 $PrivateEndpointsSubnetResourceId = Normalize-Id -ResourceId $PrivateEndpointsSubnetResourceId
-$JumpboxSubnetResourceId = Normalize-Id -ResourceId $JumpboxSubnetResourceId
 
 $azdEnv = Get-AzdEnvMap
 if ([string]::IsNullOrWhiteSpace($VirtualNetworkResourceId) -and $azdEnv.ContainsKey('AZURE_ENV_EXISTING_VNET_RESOURCE_ID')) {
@@ -125,9 +118,6 @@ if ([string]::IsNullOrWhiteSpace($AksSubnetResourceId) -and $azdEnv.ContainsKey(
 if ([string]::IsNullOrWhiteSpace($PrivateEndpointsSubnetResourceId) -and $azdEnv.ContainsKey('AZURE_ENV_EXISTING_PEPS_SUBNET_RESOURCE_ID')) {
   $PrivateEndpointsSubnetResourceId = Normalize-Id -ResourceId $azdEnv['AZURE_ENV_EXISTING_PEPS_SUBNET_RESOURCE_ID']
 }
-if ([string]::IsNullOrWhiteSpace($JumpboxSubnetResourceId) -and $azdEnv.ContainsKey('AZURE_ENV_EXISTING_JUMPBOX_SUBNET_RESOURCE_ID')) {
-  $JumpboxSubnetResourceId = Normalize-Id -ResourceId $azdEnv['AZURE_ENV_EXISTING_JUMPBOX_SUBNET_RESOURCE_ID']
-}
 
 if ([string]::IsNullOrWhiteSpace($VirtualNetworkResourceId)) {
   Fail "VirtualNetworkResourceId is required. Set AZURE_ENV_EXISTING_VNET_RESOURCE_ID or pass -VirtualNetworkResourceId."
@@ -137,9 +127,6 @@ if ([string]::IsNullOrWhiteSpace($AksSubnetResourceId)) {
 }
 if ([string]::IsNullOrWhiteSpace($PrivateEndpointsSubnetResourceId)) {
   Fail "PrivateEndpointsSubnetResourceId is required. Set AZURE_ENV_EXISTING_PEPS_SUBNET_RESOURCE_ID or pass -PrivateEndpointsSubnetResourceId."
-}
-if ($EnableBastionAndJumpbox -and [string]::IsNullOrWhiteSpace($JumpboxSubnetResourceId)) {
-  Fail "JumpboxSubnetResourceId is required when EnableBastionAndJumpbox is true. Set AZURE_ENV_EXISTING_JUMPBOX_SUBNET_RESOURCE_ID or pass -JumpboxSubnetResourceId."
 }
 
 if ($VirtualNetworkResourceId -notmatch '(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.Network/virtualNetworks/[^/]+$') {
@@ -155,33 +142,17 @@ if (-not $pepsParent) {
   Fail "PrivateEndpointsSubnetResourceId is not a valid subnet resource ID: $PrivateEndpointsSubnetResourceId"
 }
 
-if ($EnableBastionAndJumpbox) {
-  $jumpParent = Get-ParentVnetId -SubnetResourceId $JumpboxSubnetResourceId
-  if (-not $jumpParent) {
-    Fail "JumpboxSubnetResourceId is not a valid subnet resource ID: $JumpboxSubnetResourceId"
-  }
-}
-
 if ($aksParent.ToLowerInvariant() -ne $VirtualNetworkResourceId.ToLowerInvariant()) {
   Fail "AKS subnet is not in the specified VNet."
 }
 if ($pepsParent.ToLowerInvariant() -ne $VirtualNetworkResourceId.ToLowerInvariant()) {
   Fail "Private endpoints subnet is not in the specified VNet."
 }
-if ($EnableBastionAndJumpbox) {
-  $jumpParent = Get-ParentVnetId -SubnetResourceId $JumpboxSubnetResourceId
-  if ($jumpParent.ToLowerInvariant() -ne $VirtualNetworkResourceId.ToLowerInvariant()) {
-    Fail "Jumpbox subnet is not in the specified VNet."
-  }
-}
 
 Ensure-AzCliAvailable
 Ensure-ResourceExists -ResourceId $VirtualNetworkResourceId -Label 'Virtual network'
 Ensure-ResourceExists -ResourceId $AksSubnetResourceId -Label 'AKS subnet'
 Ensure-ResourceExists -ResourceId $PrivateEndpointsSubnetResourceId -Label 'Private endpoints subnet'
-if ($EnableBastionAndJumpbox) {
-  Ensure-ResourceExists -ResourceId $JumpboxSubnetResourceId -Label 'Jumpbox subnet'
-}
 
 $pepsPolicy = az network vnet subnet show --ids $PrivateEndpointsSubnetResourceId --query privateEndpointNetworkPolicies -o tsv --only-show-errors
 if ($LASTEXITCODE -ne 0) {

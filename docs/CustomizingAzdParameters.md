@@ -20,13 +20,9 @@ By default this template will use the environment name as the prefix to prevent 
 | `AZURE_ENV_EMBEDDING_MODEL_VERSION`            | string | `200`          | *(empty)*                                                   |
 | `AZURE_ENV_EMBEDDING_MODEL_CAPACITY`            | string | Configure capacity for embedding models (in thousands).         | Set the capacity for embedding models (in thousands).                                                   |
 | `AZURE_ENV_LOG_ANALYTICS_WORKSPACE_ID` | string  | Guide to get your [Existing Workspace ID](/docs/re-use-log-analytics.md) | Set this if you want to reuse an existing Log Analytics Workspace instead of creating a new one.     |
-| `AZURE_ENV_EXISTING_VNET_RESOURCE_ID` | string | *(empty)* | Existing Virtual Network resource ID to reuse for private networking. If empty, a new VNet is created. |
-| `AZURE_ENV_EXISTING_AKS_SUBNET_RESOURCE_ID` | string | *(empty)* | Existing subnet resource ID used by AKS node pool when reusing an existing VNet. |
-| `AZURE_ENV_EXISTING_PEPS_SUBNET_RESOURCE_ID` | string | *(empty)* | Existing subnet resource ID used for all private endpoints when reusing an existing VNet. |
-| `AZURE_ENV_EXISTING_JUMPBOX_SUBNET_RESOURCE_ID` | string | *(empty)* | Existing subnet resource ID used by the jumpbox VM NIC when reusing an existing VNet. |
-| `enableBastionAndJumpbox` | bool | `true` | Optional Bicep parameter in `infra/main.parameters.json` and `infra/main.waf.parameters.json`. Set to `false` to skip Bastion and Jumpbox resources. |
-| `AZURE_ENV_VM_ADMIN_USERNAME`  | string | `take(newGuid(), 20)`               | The administrator username for the virtual machine.         |
-| `AZURE_ENV_VM_ADMIN_PASSWORD`  | string | `newGuid()`               | The administrator password for the virtual machine.         |
+| `AZURE_ENV_EXISTING_VNET_RESOURCE_ID` | string | *(required)* | Existing Virtual Network resource ID. The template always uses an existing VNet. |
+| `AZURE_ENV_EXISTING_AKS_SUBNET_RESOURCE_ID` | string | *(required)* | Existing subnet resource ID used by AKS node pool. |
+| `AZURE_ENV_EXISTING_PEPS_SUBNET_RESOURCE_ID` | string | *(required)* | Existing subnet resource ID used for all private endpoints. |
 | `AZURE_ENV_ENABLE_TELEMETRY`    | bool   | `true`            | Enables telemetry for monitoring and diagnostics.                                                  |
 ---
 
@@ -43,24 +39,16 @@ Set the Log Analytics Workspace Id if you need to reuse the existing workspace w
 azd env set AZURE_ENV_LOG_ANALYTICS_WORKSPACE_ID '/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.OperationalInsights/workspaces/<workspace-name>'
 ```
 
-Set the Virtual Network and subnet IDs if you want to reuse an existing VNet
+Set the Virtual Network and subnet IDs (required)
 ```shell
 azd env set AZURE_ENV_EXISTING_VNET_RESOURCE_ID '/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.Network/virtualNetworks/<vnet-name>'
 azd env set AZURE_ENV_EXISTING_AKS_SUBNET_RESOURCE_ID '/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.Network/virtualNetworks/<vnet-name>/subnets/<aks-subnet-name>'
 azd env set AZURE_ENV_EXISTING_PEPS_SUBNET_RESOURCE_ID '/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.Network/virtualNetworks/<vnet-name>/subnets/<private-endpoints-subnet-name>'
-azd env set AZURE_ENV_EXISTING_JUMPBOX_SUBNET_RESOURCE_ID '/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.Network/virtualNetworks/<vnet-name>/subnets/<jumpbox-subnet-name>'
 ```
 
 Run preflight validation for existing VNet/subnet IDs before deployment
 ```powershell
 .\Deployment\validate-existing-vnet.ps1
-```
-
-To skip Bastion and Jumpbox creation, set this parameter to false in `infra/main.parameters.json` (and `infra/main.waf.parameters.json` if you use WAF settings):
-```json
-"enableBastionAndJumpbox": {
-	"value": false
-}
 ```
 
 **Example:**
