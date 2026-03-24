@@ -21,8 +21,6 @@ spec:
       labels:
         app: aiservice
     spec:
-      nodeSelector:
-        agentpool: userpool
       containers:
       - name: aiservice
         image: {{ aiservice-imagepath }}
@@ -51,8 +49,6 @@ spec:
       labels:
         app: kernelmemory
     spec:
-      nodeSelector:
-        agentpool: userpool
       containers:
       - name: kernelmemory
         image: {{ kernelmemory-imagepath }}
@@ -81,8 +77,6 @@ spec:
       labels:
         app: frontapp
     spec:
-      nodeSelector:
-        agentpool: userpool
       containers:
       - name: frontapp
         image: {{ frontapp-imagepath }}
